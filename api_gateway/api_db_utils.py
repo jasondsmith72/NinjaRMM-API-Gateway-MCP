@@ -127,7 +127,8 @@ class APIDatabase:
         Find an endpoint by its path and HTTP method.
 
         Args:
-            path: API path (e.g., /v2/devices)
+            path: API path, either as documented (/v2/devices, /v2/device/{id})
+                  or with path parameters filled in (/v2/device/6220)
             method: HTTP method (get, post, put, patch, delete)
 
         Returns:
@@ -144,10 +145,39 @@ class APIDatabase:
         ''', (path, method.lower()))
 
         result = cursor.fetchone()
-        if not result:
+        if result:
+            return self.get_endpoint_details(result['id'])
+
+        # No exact hit. A concrete path such as /v2/device/6220 still needs to
+        # resolve to its documented template /v2/device/{id}, so compare
+        # segment by segment and let {placeholders} match anything.
+        segments = path.split('?', 1)[0].rstrip('/').split('/')
+
+        cursor.execute('''
+        SELECT id, path FROM endpoints
+        WHERE method = ? AND path LIKE '%{%'
+        ''', (method.lower(),))
+
+        candidates = []
+        for row in cursor.fetchall():
+            template = row['path'].rstrip('/').split('/')
+            if len(template) != len(segments):
+                continue
+
+            placeholders = 0
+            for expected, actual in zip(template, segments):
+                if expected.startswith('{') and expected.endswith('}'):
+                    placeholders += 1
+                elif expected != actual:
+                    break
+            else:
+                candidates.append((placeholders, row['id']))
+
+        if not candidates:
             return None
 
-        return self.get_endpoint_details(result['id'])
+        # Prefer the most literal template when several could match.
+        return self.get_endpoint_details(min(candidates)[1])
 
     def get_categories(self) -> List[str]:
         """

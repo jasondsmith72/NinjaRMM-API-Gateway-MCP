@@ -18,6 +18,7 @@ import asyncio
 import time
 import sqlite3
 import logging
+from urllib.parse import unquote
 from typing import Dict, List, Optional, Any, Union
 from mcp.server.fastmcp import FastMCP
 from api_gateway.api_db_utils import APIDatabase
@@ -558,12 +559,15 @@ async def send_raw_api_request(raw_request: str) -> str:
         if '?' in path_with_params:
             path, query_string = path_with_params.split('?', 1)
             params = {}
+            # Decode here: the HTTP client percent-encodes these again when it
+            # builds the request, so leaving them encoded sends '%3D' as
+            # '%253D' and the API sees the escape sequence as literal text.
             for param in query_string.split('&'):
                 if '=' in param:
                     key, value = param.split('=', 1)
-                    params[key] = value
+                    params[unquote(key)] = unquote(value)
                 else:
-                    params[param] = ''
+                    params[unquote(param)] = ''
         else:
             path = path_with_params
             params = {}
